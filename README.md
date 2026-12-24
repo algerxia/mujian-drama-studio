@@ -402,3 +402,13 @@ node tools/hongguo/analyze_hits.mjs          # 4) 爆款要素结构化分析 + 
 - 导演/分镜/角色/场景/道具提示词按阶段注入，不把整段长提示词一次性塞进单次调用。
 
 「分镜与镜头」页还提供九宫格 / 25 宫格分镜表英文提示词生成：按本集剧本拆成 9 或 25 个连续视觉节拍，输出 3x3 / 5x5 的 Nano Banana 提示词，支持电影写实 IMAX、彩色概念图、黑白线稿、水彩、暗黑史诗、新中式等风格，并可复制、查看节拍。
+
+## 示例成片
+
+第 1 集《甜了》课程模式示例（46 秒、8 镜、21 句字幕，Seedance 2.5 节点 + 分镜组）：
+
+- 成片：[docs/demo/ep1_course_v2.mp4](docs/demo/ep1_course_v2.mp4)
+- 字幕：[docs/demo/ep1_course_v2.srt](docs/demo/ep1_course_v2.srt)
+- 抽帧：[docs/demo/ep1_course_v2_sheet.jpg](docs/demo/ep1_course_v2_sheet.jpg)
+
+说明：这是“小说→剧本→分镜→设定图→课程节点视频→成片”的完整示例；`.env`、运行期 `data/`、成片素材库和缓存均不入库。
