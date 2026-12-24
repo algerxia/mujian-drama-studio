@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
+import re
 import shutil
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 from pathlib import Path
 from typing import Any
 
@@ -927,6 +929,38 @@ async def upload_novels_batch(
             db.rollback()
             failed.append({"filename": filename, "error": str(exc)})
     return {"imported": imported, "failed": failed, "total": len(files)}
+
+
+@app.get("/api/novels/{novel_id}/download")
+def download_novel(novel_id: str, db: Session = Depends(get_db)):
+    """把小说导出为可下载的 TXT（标题、作者、简介、全部章节正文）。"""
+    novel = db.get(Novel, novel_id)
+    if novel is None:
+        raise HTTPException(status_code=404, detail="小说不存在")
+    chapters = db.execute(select(Chapter).where(Chapter.novel_id == novel_id).order_by(Chapter.index)).scalars().all()
+    parts: list[str] = []
+    title = (novel.title or "未命名小说").strip()
+    parts.append(f"《{title}》")
+    if novel.author:
+        parts.append(f"作者：{novel.author}")
+    if novel.synopsis:
+        parts.append(f"\n简介：\n{novel.synopsis.strip()}")
+    parts.append(f"\n\n共 {len(chapters)} 章 · {novel.char_count or 0} 字\n")
+    for ch in chapters:
+        ch_title = (ch.title or "").strip()
+        if ch_title and not re.match(r"^第\s*\d+\s*章", ch_title):
+            ch_title = f"第{ch.index}章 {ch_title}"
+        if not ch_title:
+            ch_title = f"第{ch.index}章"
+        parts.append(f"\n\n\n{ch_title}\n\n{(ch.content or '').strip()}")
+    content = "\ufeff" + "\n".join(parts).rstrip() + "\n"
+    safe_name = re.sub(r'[\\/:*?"<>|\r\n]+', "_", f"{title}.txt").strip(" ._") or "novel.txt"
+    ascii_name = "novel.txt"
+    headers = {
+        "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(safe_name)}",
+        "Cache-Control": "no-store",
+    }
+    return Response(content=content.encode("utf-8"), media_type="text/plain; charset=utf-8", headers=headers)
 
 
 @app.get("/api/novels/{novel_id}")

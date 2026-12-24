@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, Clapperboard, FileText, GitFork, MapPin, RefreshCw, Search, Sparkles, Users, Wand2 } from 'lucide-react'
+import { ArrowLeft, BookOpen, Clapperboard, Download, FileText, GitFork, MapPin, RefreshCw, Search, Sparkles, Users, Wand2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, type Entity, type GraphNode } from '../api'
 import type { NavProps } from '../App'
@@ -187,6 +187,14 @@ export default function NovelDetail({ novelId, navigate }: { novelId: string } &
         subtitle={novel ? `${novel.author} · ${novel.chapter_count} 章 · ${novel.char_count.toLocaleString()} 字` : undefined}
         actions={
           <>
+            <a
+              className="btn"
+              href={`/api/novels/${novelId}/download`}
+              download
+              title="下载小说 TXT（含标题、简介和全部章节）"
+            >
+              <Download size={15} /> 下载小说
+            </a>
             <button className="btn" onClick={() => setModal(true)}>
               <RefreshCw size={15} /> 重建世界观
             </button>

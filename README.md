@@ -423,3 +423,7 @@ node tools/hongguo/analyze_hits.mjs          # 4) 爆款要素结构化分析 + 
 - 成片：[docs/demo/ep1_happywan_480p.mp4](docs/demo/ep1_happywan_480p.mp4)
 - 字幕：[docs/demo/ep1_happywan_480p.srt](docs/demo/ep1_happywan_480p.srt)
 - 抽帧：[docs/demo/ep1_happywan_480p_sheet.jpg](docs/demo/ep1_happywan_480p_sheet.jpg)
+
+### 小说下载
+
+小说详情页右上角和书库卡片都提供「下载」按钮，导出 TXT：包含书名、作者、简介、全部章节正文；接口 `GET /api/novels/{novel_id}/download`，文件名按书名生成（如 `灶脉.txt`），UTF-8 带 BOM，Windows 记事本可直接打开。

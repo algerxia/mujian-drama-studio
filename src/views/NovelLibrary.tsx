@@ -1,4 +1,4 @@
-import { BookOpen, Clapperboard, FileText, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
+import { BookOpen, Clapperboard, Download, FileText, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api, formatTime, statusLabel, type NovelBrief } from '../api'
 import type { NavProps } from '../App'
@@ -306,6 +306,14 @@ export default function NovelLibrary({ navigate }: NavProps) {
               <div className="novel-card-foot">
                 <span className="muted small">{n.status === 'ready' ? `更新于 ${formatTime(n.updated_at)}` : statusLabel(n.status)}</span>
                 <div className="row-gap">
+                  <a
+                    className="btn btn-sm"
+                    href={`/api/novels/${n.id}/download`}
+                    download
+                    title="下载小说 TXT"
+                  >
+                    <Download size={14} /> 下载
+                  </a>
                   <button className="btn btn-sm" onClick={() => navigate('novel', n.id)}>
                     <BookOpen size={14} /> 世界观
                   </button>
