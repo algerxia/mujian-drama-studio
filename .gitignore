@@ -1,0 +1,26 @@
+node_modules
+dist
+.npm-cache
+tools/hongguo/.profile
+data/hongguo/.cache
+data/hongguo/videos
+data/hongguo/audio
+data/hongguo/transcripts
+data/hongguo/hit_elements
+data/uploads
+data/media
+data/tmp
+data/review
+data/last_project_id.txt
+server/.venv
+server/__pycache__
+**/__pycache__
+*.pyc
+.env
+server/.pytest_cache
+
+# 运行期数据与本地密钥不进入 Git
+data/
+.env
+.env.*
+!.env.example

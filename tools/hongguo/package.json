@@ -1,0 +1,17 @@
+{
+  "name": "hongguo-crawler",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "红果短剧爆款榜单采集器（基于 openhongguo 非官方 SDK）",
+  "scripts": {
+    "crawl": "node crawl_hot.mjs",
+    "crawl:refresh": "node crawl_hot.mjs --refresh",
+    "videos": "node download_videos.mjs",
+    "transcribe": "node transcribe_videos.mjs",
+    "analyze": "node analyze_hits.mjs"
+  },
+  "dependencies": {
+    "openhongguo": "^0.4.1"
+  }
+}
