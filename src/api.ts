@@ -208,6 +208,14 @@ export interface StoryboardGridResult {
   created_at?: string
 }
 
+export interface CourseEngine {
+  provider: string
+  model: string
+  label: string
+  short: string
+  resolution: string
+}
+
 export interface CourseNodeLog {
   node_no: number
   shot_nos: number[]
@@ -253,6 +261,7 @@ export interface Episode {
   storyboard_grids?: Record<string, StoryboardGridResult>
   course_nodes?: CourseNode[]
   course_node_logs?: CourseNodeLog[]
+  course_engine?: CourseEngine
 }
 
 export interface EpisodePlanBeat {

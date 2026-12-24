@@ -21,6 +21,7 @@ from .cinematic_prompts import STYLE_HEADER
 from .config import get_settings
 from .db import SessionLocal
 from .models import Episode, Project, Scene, Shot, StoryAsset
+from .runninghub import generate_video as runninghub_generate_video
 from .runtime import get_runtime
 from .seedance import SeedanceError, generate_video as seedance_generate_video
 
@@ -339,6 +340,10 @@ async def generate_course_videos(
     finally:
         db.close()
 
+    provider = str((options.get("video_provider") or runtime.get("video_provider") or "runninghub")).strip().lower()
+    use_runninghub = provider in ("runninghub", "rh", "happywan", "happywan_standard")
+    course_res = "480p" if use_runninghub else COURSE_RESOLUTION
+    course_model = "HappyWan Standard" if use_runninghub else COURSE_SEEDANCE_MODEL
     numbered = list(enumerate(groups, start=1))
     if not force:
         numbered = [
@@ -397,28 +402,44 @@ async def generate_course_videos(
         finally:
             db.close()
 
-        await report(0.02 + 0.94 * (run_idx - 1) / total_nodes + 0.05 / total_nodes, f"课程节点 {node_no}/{total_nodes}：Seedance 2.5 生成 {group_dur:.0f}s 连续节点…")
+        await report(0.02 + 0.94 * (run_idx - 1) / total_nodes + 0.05 / total_nodes, f"课程节点 {node_no}/{total_nodes}：{course_model} 生成 {group_dur:.0f}s 连续节点…")
         t0 = time.time()
         group_ref_label = "分镜组"
         try:
-            data, vmeta = await seedance_generate_video(
-                runtime,
-                reference_paths=[group_path] + [r["path"] for r in node_refs],
-                prompt=node_prompt,
-                duration=int(round(group_dur)),
-                resolution=COURSE_RESOLUTION,
-                model=COURSE_SEEDANCE_MODEL,
-                generate_audio=True,
-                ratio=aspect,
-                prompt_limit=9000,
-                timeout=5400.0,
-                progress_cb=None,
-            )
+            if use_runninghub:
+                # RunningHub HappyWan 的参考图编号写法是“图1、图2…”，把节点提示词里的“图片N”统一改写。
+                rh_prompt = re.sub(r"图片(\d+)", r"图\1", node_prompt)
+                node_prompt = rh_prompt
+                data, vmeta = await runninghub_generate_video(
+                    runtime,
+                    image_paths=[group_path] + [r["path"] for r in node_refs],
+                    prompt=rh_prompt,
+                    duration=int(round(group_dur)),
+                    resolution="480p",
+                    aspect_ratio=aspect,
+                    audio=True,
+                    timeout=7200.0,
+                    progress_cb=None,
+                )
+            else:
+                data, vmeta = await seedance_generate_video(
+                    runtime,
+                    reference_paths=[group_path] + [r["path"] for r in node_refs],
+                    prompt=node_prompt,
+                    duration=int(round(group_dur)),
+                    resolution=COURSE_RESOLUTION,
+                    model=COURSE_SEEDANCE_MODEL,
+                    generate_audio=True,
+                    ratio=aspect,
+                    prompt_limit=9000,
+                    timeout=5400.0,
+                    progress_cb=None,
+                )
         except Exception as exc:  # noqa: BLE001
             msg = str(exc)
             # 分镜组里若含较近人脸，Seedance 可能整组判“疑似真人”。降级为只用本节点
             # 第一镜的宽景藏身首帧作空间参考，近景改由提示词描述，避免整节点失败。
-            if ("real person" in msg.lower() or "内容审核" in msg) and len(group) > 1:
+            if (not use_runninghub) and ("real person" in msg.lower() or "内容审核" in msg) and len(group) > 1:
                 fb_path = base / f"group_{node_no:02d}_fallback.png"
                 _contact_sheet([group[0]], fb_path)
                 fb_prompt = re.sub(
@@ -473,6 +494,9 @@ async def generate_course_videos(
 
         node_path = base / f"node_{node_no:02d}.mp4"
         node_path.write_bytes(data)
+        provider_meta = vmeta.get("provider") or ("runninghub" if use_runninghub else "seedance")
+        model_meta = vmeta.get("model") or course_model
+        resolution_meta = vmeta.get("resolution") or course_res
         await report(0.02 + 0.94 * run_idx / total_nodes, f"课程节点 {node_no}/{total_nodes}：已生成 {len(data)/1024/1024:.1f}MB，切回逐镜…")
         # 重新打开 DB 写回分镜视频
         db = SessionLocal()
@@ -495,14 +519,14 @@ async def generate_course_videos(
                     path=item["path"],
                     mime="video/mp4",
                     meta={
-                        "provider": "seedance",
-                        "model": COURSE_SEEDANCE_MODEL,
+                        "provider": provider_meta,
+                        "model": model_meta,
                         "video_mode": "course_node",
                         "node_no": node_no,
                         "node_duration": group_dur,
                         "shot_seconds": sh.duration,
                         "task_id": vmeta.get("task_id") or "",
-                        "resolution": vmeta.get("resolution") or COURSE_RESOLUTION,
+                        "resolution": resolution_meta,
                         "generate_audio": True,
                         "source_node": str(node_path),
                         "group_url": _media_url(group_path),
@@ -516,8 +540,8 @@ async def generate_course_videos(
                 path=node_path,
                 mime="video/mp4",
                 meta={
-                    "provider": "seedance",
-                    "model": COURSE_SEEDANCE_MODEL,
+                    "provider": provider_meta,
+                    "model": model_meta,
                     "node_no": node_no,
                     "shot_nos": group_nos,
                     "duration": group_dur,
@@ -525,7 +549,7 @@ async def generate_course_videos(
                     "reference_count": 1 + len(node_refs),
                     "reference_labels": [group_ref_label] + [r["label"] for r in node_refs],
                     "task_id": vmeta.get("task_id") or "",
-                    "resolution": vmeta.get("resolution") or COURSE_RESOLUTION,
+                    "resolution": resolution_meta,
                     "ratio": aspect,
                     "generate_audio": True,
                     "usage": vmeta.get("usage") or {},
@@ -552,4 +576,4 @@ async def generate_course_videos(
             db.close()
 
     await report(1.0, "课程节点视频生成完成")
-    return {"mode": "course", "nodes": node_records, "warnings": warnings, "model": COURSE_SEEDANCE_MODEL}
+    return {"mode": "course", "nodes": node_records, "warnings": warnings, "model": course_model, "provider": provider}

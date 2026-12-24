@@ -381,17 +381,22 @@ node tools/hongguo/analyze_hits.mjs          # 4) 爆款要素结构化分析 + 
 
 商用前请逐一核对模型与权重的最新许可条款。
 
-### 课程节点模式：分镜组 + 视频节点 + Seedance 2.5
+### 课程节点模式：分镜组 + 视频节点（RunningHub HappyWan Standard / Seedance 2.5）
 
-在「成片制作」可切换到「课程节点模式 · Seedance 2.5」，与原有的「逐镜首尾帧 + RunningHub」并存：
+在「成片制作」可切换到「课程节点模式」，与原有的「逐镜首尾帧 + RunningHub」并存。课程节点默认跟随系统视频引擎：
+
+- `video_provider=runninghub`：节点走 **RunningHub HappyWan Standard 480p**，复用 Seedance 2.5 风格的节点提示词（参考图编号转为 `图1、图2…`），按秒计费；46 秒示例实测约 ¥17.48；
+- `video_provider=seedance`：节点走 **Seedance 2.5 Flash 720p**，需 `ARK_API_KEY`，参考图最多 10 张。
+
+课程节点本身：
 
 - 把 2–5 个连续镜头组成一个 10–13 秒视频节点；
 - 用节点内镜头首帧自动拼成宽屏 **分镜组**，作为顺序/构图参考；
-- 每个节点带场景/道具设定卡，交给 Seedance 2.5 参考生视频（720p、原生音频）；
+- 每个节点带场景/道具设定卡，交给当前视频引擎做参考生视频（原生音频）；
 - 节点生成后按镜头时长切回 `shot_XX.mp4`，再走现有后期合成；
 - 成片下方展示节点级 **请求参数、响应、完整节点提示词**；
 - 已完成节点默认跳过，可勾选「重做已完成的节点」强制重跑；
-- Seedance 2.5 flash 参考图最多 10 张；角色设定卡容易触发“疑似真人”审核，因此由分镜组首帧承载人物，场景/道具资产作参考；分镜组带近景人脸被拒时自动降级为第一镜宽景首帧重试。
+- Seedance 路径下角色设定卡容易触发“疑似真人”审核，因此由分镜组首帧承载人物、场景/道具资产作参考；分镜组带近景人脸被拒时自动降级为第一镜宽景首帧重试。RunningHub 路径支持后续把角色设定卡也加入参考图。
 
 相关提示词规范沉淀在 `server/app/prompt_pack.py`：
 
@@ -412,3 +417,9 @@ node tools/hongguo/analyze_hits.mjs          # 4) 爆款要素结构化分析 + 
 - 抽帧：[docs/demo/ep1_course_v2_sheet.jpg](docs/demo/ep1_course_v2_sheet.jpg)
 
 说明：这是“小说→剧本→分镜→设定图→课程节点视频→成片”的完整示例；`.env`、运行期 `data/`、成片素材库和缓存均不入库。
+
+第 1 集《甜了》RunningHub HappyWan Standard 480p 课程版（46 秒、8 镜、21 句字幕，复用 Seedance 2.5 节点提示词；4 个节点实付约 ¥17.48）：
+
+- 成片：[docs/demo/ep1_happywan_480p.mp4](docs/demo/ep1_happywan_480p.mp4)
+- 字幕：[docs/demo/ep1_happywan_480p.srt](docs/demo/ep1_happywan_480p.srt)
+- 抽帧：[docs/demo/ep1_happywan_480p_sheet.jpg](docs/demo/ep1_happywan_480p_sheet.jpg)

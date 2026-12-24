@@ -448,6 +448,30 @@ def episode_dict(db: Session, ep: Episode) -> dict[str, Any]:
             }
         )
     course_node_logs.sort(key=lambda n: int(n.get("node_no") or 0))
+    course_engine: dict[str, Any] = {}
+    try:
+        rt = get_runtime(db)
+        vp = str(rt.get("video_provider") or "runninghub").strip().lower()
+        if vp in ("runninghub", "rh", "happywan", "happywan_standard"):
+            course_engine = {
+                "provider": "runninghub",
+                "model": "HappyWan Standard",
+                "label": "RunningHub HappyWan Standard",
+                "short": "HappyWan Standard",
+                "resolution": str(rt.get("runninghub_resolution") or "480p"),
+            }
+        elif vp in ("seedance", "ark", "seedance25"):
+            course_engine = {
+                "provider": "seedance",
+                "model": "Seedance 2.5 Flash",
+                "label": "Seedance 2.5 Flash",
+                "short": "Seedance 2.5",
+                "resolution": "720p",
+            }
+        else:
+            course_engine = {"provider": vp, "model": "", "label": vp, "short": vp, "resolution": ""}
+    except Exception:  # noqa: BLE001
+        course_engine = {}
     video_generations: list[dict[str, Any]] = []
     for va in sorted(latest_video.values(), key=lambda a: (shot_by_id.get(a.shot_id).no if shot_by_id.get(a.shot_id) else 0)):
         meta = va.meta if isinstance(va.meta, dict) else {}
@@ -495,6 +519,7 @@ def episode_dict(db: Session, ep: Episode) -> dict[str, Any]:
         "storyboard_grids": ep.storyboard_grids or {},
         "course_nodes": ep.course_nodes or [],
         "course_node_logs": course_node_logs,
+        "course_engine": course_engine,
     }
 
 

@@ -226,20 +226,21 @@ function VideoGenerationLog({ generations }: { generations?: VideoGeneration[] }
   )
 }
 
-/** 课程模式：成片下方的节点级请求/响应日志（Seedance 2.5 参考生视频）。 */
+/** 课程模式：成片下方的节点级请求/响应日志（RunningHub HappyWan / Seedance 2.5 等参考生视频）。 */
 function CourseNodeLog({ logs }: { logs?: CourseNodeLog[] }) {
   if (!logs?.length) return null
+  const engine = logs[0]?.model || logs[0]?.provider || '视频模型'
   return (
     <div className="video-gen-log course-node-log">
       <div className="vg-head">
         <div>
           <h3>发给视频模型的节点请求与响应</h3>
           <p>
-            成片由 {logs.length} 个 Seedance 2.5 连续节点生成后按镜头时长切回拼接。以下为每个节点实际发送的
+            成片由 {logs.length} 个 {engine} 连续节点生成后按镜头时长切回拼接。以下为每个节点实际发送的
             <strong>分镜组 + 场景/道具参考图</strong>、完整节点提示词、请求参数和响应。
           </p>
         </div>
-        <span className="chip">Seedance 2.5 · {logs.length} 节点</span>
+        <span className="chip">{engine} · {logs.length} 节点</span>
       </div>
       {logs.map((node, idx) => {
         const req = (node.request || {}) as Record<string, any>
@@ -645,6 +646,10 @@ export default function Studio({ projectId, navigate }: { projectId: string } & 
   const courseAllDone =
     coursePlan.length > 0 &&
     coursePlan.every((node) => ep?.course_nodes?.find((item) => item.no === node.no)?.status === 'done')
+  const courseEngineLabel = ep?.course_engine?.label || 'RunningHub HappyWan Standard'
+  const courseEngineShort = ep?.course_engine?.short || 'HappyWan Standard'
+  const courseEngineRes = ep?.course_engine?.resolution || '480p'
+  const courseEngineProvider = ep?.course_engine?.provider || 'runninghub'
 
   const runReview = async () => {
     if (!ep) return
@@ -1318,12 +1323,12 @@ export default function Studio({ projectId, navigate }: { projectId: string } & 
                     className={renderMode === 'course' ? 'active' : ''}
                     onClick={() => setRenderMode('course')}
                   >
-                    课程节点模式 · Seedance 2.5
+                    课程节点模式 · {courseEngineShort}
                   </button>
                 </div>
                 <span className="render-mode-tip">
                   {renderMode === 'course'
-                    ? '课程路线：分镜组 → 10–13 秒视频节点（2–5 镜/节点）→ Seedance 2.5 参考生视频 → 切回逐镜合成；与现有首尾帧链路并存。'
+                    ? `课程路线：分镜组 → 10–13 秒视频节点（2–5 镜/节点）→ ${courseEngineLabel} 参考生视频 → 切回逐镜合成；与现有首尾帧链路并存。`
                     : '现有路线：每镜生成首帧+尾帧 → RunningHub 逐镜视频 → 硬切拼接；成片下方保留逐镜请求日志。'}
                 </span>
               </div>
@@ -1379,21 +1384,26 @@ export default function Studio({ projectId, navigate }: { projectId: string } & 
                 <div className="panel course-panel">
                   <div className="panel-head">
                     <h2>
-                      <Video size={17} /> 课程模式 · 分镜组 + 视频节点（Seedance 2.5）
+                      <Video size={17} /> 课程模式 · 分镜组 + 视频节点（{courseEngineLabel} {courseEngineRes}）
                     </h2>
-                    <span className="chip">Seedance 2.5 · 720p · 原生音频</span>
+                    <span className="chip">{courseEngineLabel} · {courseEngineRes} · 原生音频</span>
                   </div>
                   <p className="muted small">
                     按课程工作流：把 2–5 个连续镜头拼成一个 <strong>10–13 秒视频节点</strong>，用镜头首帧自动拼成宽屏
                     <strong>分镜组</strong>作为顺序参考；每个节点带上本场角色/场景/道具设定卡，交给
-                    <strong>Seedance 2.5 参考生视频</strong>，生成后按镜头时长切回逐镜素材，再走现有后期合成。
+                    <strong>{courseEngineLabel} 参考生视频</strong>，生成后按镜头时长切回逐镜素材，再走现有后期合成。
                   </p>
                   <div className="alert alert-warn">
-                    <strong>成本提醒：</strong> Seedance 2.5 是参考生视频，按生成秒数计费，通常高于 RunningHub；
+                    <strong>成本提醒：</strong> {courseEngineLabel} 是参考生视频，按生成秒数计费；
+                    {courseEngineProvider === 'runninghub'
+                      ? 'RunningHub API 480p 参考价约 ¥0.38/秒（本集约 ¥17.5，不含失败重试；会员/活动价另计）。'
+                      : 'Seedance 2.5 Flash 720p 参考价约 ¥0.99/秒（本集约 ¥45.5，不含失败重试）。'}
                     本集会生成 {coursePlan.length} 个节点（共 {coursePlan.reduce((n, p) => n + p.duration, 0).toFixed(0)} 秒）。
-                    实测 12 秒节点约需 20+ 分钟；大段生成请预留时间。请确认素材和提示词后再点击生成。
-                    当前版复用已有角色/场景/道具设定卡；课程三视图资产后续可另开。Seedance 2.5 flash 对“疑似真人”的角色设定卡审核严格，
-                    课程模式只用分镜组首帧承载人物、场景/道具资产作参考，角色设定卡不直接传入节点。
+                    大段生成请预留时间；请确认素材和提示词后再点击生成。
+                    当前版复用已有角色/场景/道具设定卡；课程三视图资产后续可另开。
+                    {courseEngineProvider === 'seedance'
+                      ? 'Seedance 2.5 flash 对“疑似真人”的角色设定卡审核严格，课程模式只用分镜组首帧承载人物、场景/道具资产作参考。'
+                      : '人物由分镜组首帧承载，场景/道具资产作参考；RunningHub 支持后续把角色设定卡也加入参考图。'}
                   </div>
                   <div className="course-plan">
                     {coursePlan.map((node) => {
@@ -1410,7 +1420,7 @@ export default function Studio({ projectId, navigate }: { projectId: string } & 
                           </div>
                           <div className="muted small">
                             {done?.status === 'done'
-                              ? `分镜组 → Seedance 2.5 ${done.duration}s 节点已生成，切回 ${node.shotNos.length} 个逐镜片段${done.elapsed_sec ? `（${done.elapsed_sec}s）` : ''}。`
+                              ? `分镜组 → ${courseEngineLabel} ${done.duration}s 节点已生成，切回 ${node.shotNos.length} 个逐镜片段${done.elapsed_sec ? `（${done.elapsed_sec}s）` : ''}。`
                               : done?.status === 'failed'
                                 ? `生成失败：${done.error || '未知错误'}`
                                 : `将生成 1 张宽屏分镜组 + 1 段 ${node.duration.toFixed(0)} 秒连续节点视频，按 0:00 起逐镜时间码切回。`}
@@ -1433,7 +1443,7 @@ export default function Studio({ projectId, navigate }: { projectId: string } & 
                       }
                     >
                       {activeJob?.type === 'generate_course_videos' ? <Spinner size={14} /> : <Sparkles size={14} />}
-                      {courseAllDone ? '重做全部课程节点' : '生成剩余课程节点（Seedance 2.5）'}
+                      {courseAllDone ? '重做全部课程节点' : `生成剩余课程节点（${courseEngineShort}）`}
                     </button>
                     <label className="check-line course-force">
                       <input
