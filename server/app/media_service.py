@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .appearance import appearance_base_en, appearance_prompt_en, ensure_appearance, resolve_gender
+from .bgm import track_audio_path as bgm_track_audio_path, track_by_id as bgm_track_by_id
 from .ark import ArkError, generate_image as seedream_generate
 from .midjourney import (
     MidjourneyError,
@@ -3092,6 +3093,45 @@ async def assemble_episode(episode_id: str, runtime: dict[str, Any] | None = Non
         if not burned:
             shutil.copyfile(ep_dir / nosub, final_path)
 
+        bgm_meta: dict[str, Any] = {}
+        bgm_track = bgm_track_by_id(getattr(episode, "bgm_track_id", "") or "")
+        bgm_path = bgm_track_audio_path(getattr(episode, "bgm_track_id", "") or "") if bgm_track else None
+        if bgm_track and bgm_path is not None:
+            if progress_cb:
+                await progress_cb(0.94, f"混入背景音乐《{bgm_track.get('title', '')}》")
+            vol = max(0.0, min(1.0, float(getattr(episode, "bgm_volume", 0.18) or 0.18)))
+            bgm_out = ep_dir / "final_bgm.mp4"
+            try:
+                await _run_ffmpeg(
+                    [
+                        settings.ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error",
+                        "-i", final_path.name,
+                        "-stream_loop", "-1", "-i", str(bgm_path),
+                        "-filter_complex",
+                        (
+                            f"[0:a]aresample={FINAL_AUDIO_RATE}[voice];"
+                            f"[1:a]aresample={FINAL_AUDIO_RATE},volume={vol:.3f},"
+                            f"atrim=duration={total_duration:.3f},asetpts=PTS-STARTPTS[bgm];"
+                            "[voice][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+                            "alimiter=limit=0.95[a]"
+                        ),
+                        "-map", "0:v", "-map", "[a]",
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(FINAL_AUDIO_RATE),
+                        "-t", f"{total_duration:.3f}", "-movflags", "+faststart", bgm_out.name,
+                    ],
+                    cwd=ep_dir,
+                    timeout=1800,
+                )
+                os.replace(bgm_out, final_path)
+                bgm_meta = {
+                    "bgm_track_id": bgm_track.get("id") or "",
+                    "bgm_title": bgm_track.get("title") or "",
+                    "bgm_category": bgm_track.get("category") or "",
+                    "bgm_volume": round(vol, 3),
+                }
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"背景音乐混音失败，保留原声成片：{exc}")
+
         episode.status = "完成"
         # 清理旧的成片/字幕记录，保留最新一份
         db.query(MediaAsset).filter(
@@ -3104,7 +3144,12 @@ async def assemble_episode(episode_id: str, runtime: dict[str, Any] | None = Non
             kind="final",
             path=final_path,
             mime="video/mp4",
-            meta={"duration": round(total_duration, 2), "shots": len(shots), "subtitles_burned": burned},
+            meta={
+                "duration": round(total_duration, 2),
+                "shots": len(shots),
+                "subtitles_burned": burned,
+                **bgm_meta,
+            },
         )
         _add_asset(
             db,

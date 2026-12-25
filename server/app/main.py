@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from . import graph, storage, vector
 from .assets_service import link_assets_to_stores, list_assets, serialize_asset, sync_episode_assets
+from .bgm import load_library as load_bgm_library, track_audio_path as bgm_track_audio_path, track_by_id as bgm_track_by_id
 from .chunker import extract_text_from_file
 from .comfy import ComfyClient
 from .config import get_settings
@@ -195,6 +196,11 @@ class IngestBody(BaseModel):
     quick: bool = False
     chapter_limit: int | None = None
     skip_extract: bool = False
+
+
+class EpisodeBgmBody(BaseModel):
+    track_id: str | None = None
+    volume: float | None = None
 
 
 class NovelGenerateBody(BaseModel):
@@ -474,6 +480,19 @@ def episode_dict(db: Session, ep: Episode) -> dict[str, Any]:
             course_engine = {"provider": vp, "model": "", "label": vp, "short": vp, "resolution": ""}
     except Exception:  # noqa: BLE001
         course_engine = {}
+    bgm_track = bgm_track_by_id(getattr(ep, "bgm_track_id", "") or "")
+    bgm_track_view = (
+        {
+            "id": bgm_track.get("id"),
+            "title": bgm_track.get("title"),
+            "category": bgm_track.get("category"),
+            "duration": bgm_track.get("duration"),
+            "url": bgm_track.get("url"),
+            "source_url": bgm_track.get("source_url"),
+        }
+        if bgm_track
+        else {}
+    )
     video_generations: list[dict[str, Any]] = []
     for va in sorted(latest_video.values(), key=lambda a: (shot_by_id.get(a.shot_id).no if shot_by_id.get(a.shot_id) else 0)):
         meta = va.meta if isinstance(va.meta, dict) else {}
@@ -522,6 +541,9 @@ def episode_dict(db: Session, ep: Episode) -> dict[str, Any]:
         "course_nodes": ep.course_nodes or [],
         "course_node_logs": course_node_logs,
         "course_engine": course_engine,
+        "bgm_track_id": getattr(ep, "bgm_track_id", "") or "",
+        "bgm_volume": float(getattr(ep, "bgm_volume", 0.18) if getattr(ep, "bgm_volume", None) is not None else 0.18),
+        "bgm_track": bgm_track_view,
     }
 
 
@@ -771,6 +793,50 @@ def dashboard(db: Session = Depends(get_db)):
 
 
 # ---------------- 小说 ----------------
+@app.get("/api/bgm")
+def list_bgm():
+    """短剧背景音乐库（本地文件索引；来源见 source.note）。"""
+    return load_bgm_library()
+
+
+@app.get("/api/bgm/{track_id}/audio")
+def get_bgm_audio(track_id: str):
+    """试听/下载单首 BGM。"""
+    track = bgm_track_by_id(track_id)
+    path = bgm_track_audio_path(track_id)
+    if track is None or path is None:
+        raise HTTPException(status_code=404, detail="背景音乐不存在")
+    return FileResponse(path, media_type="audio/mpeg", filename=f"{track.get('title') or track_id}.mp3")
+
+
+@app.post("/api/projects/{project_id}/episodes/{number}/bgm")
+def set_episode_bgm(project_id: str, number: int, body: EpisodeBgmBody, db: Session = Depends(get_db)):
+    """为某一集选择/清除背景音乐，并保存混音音量（0–1）。"""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    ep = db.execute(
+        select(Episode).where(Episode.project_id == project_id, Episode.number == number)
+    ).scalars().first()
+    if ep is None:
+        raise HTTPException(status_code=404, detail="该集还没有剧本，请先生成剧本")
+    track_id = (body.track_id or "").strip()
+    if track_id and bgm_track_by_id(track_id) is None:
+        raise HTTPException(status_code=400, detail="所选背景音乐不存在")
+    if not track_id and body.track_id is not None:
+        ep.bgm_track_id = ""
+    elif track_id:
+        ep.bgm_track_id = track_id
+    if body.volume is not None:
+        ep.bgm_volume = max(0.0, min(1.0, float(body.volume)))
+    db.commit()
+    return {
+        "ok": True,
+        "bgm_track_id": ep.bgm_track_id or "",
+        "bgm_volume": float(ep.bgm_volume if ep.bgm_volume is not None else 0.18),
+    }
+
+
 @app.get("/api/novels")
 def list_novels(db: Session = Depends(get_db)):
     novels = db.execute(select(Novel).order_by(Novel.created_at.desc())).scalars().all()

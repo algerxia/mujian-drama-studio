@@ -154,6 +154,8 @@ class Episode(Base):
     cinematic_review: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     storyboard_grids: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     course_nodes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    bgm_track_id: Mapped[str] = mapped_column(String(40), default="")
+    bgm_volume: Mapped[float] = mapped_column(Float, default=0.18)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

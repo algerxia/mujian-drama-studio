@@ -208,6 +208,28 @@ export interface StoryboardGridResult {
   created_at?: string
 }
 
+export interface BgmTrack {
+  id: string
+  title: string
+  category: string
+  duration: number
+  url: string
+  source_url?: string
+}
+
+export interface BgmLibrary {
+  source?: {
+    bvid?: string
+    title?: string
+    owner?: string
+    url?: string
+    note?: string
+  }
+  categories: string[]
+  tracks: BgmTrack[]
+  count?: number
+}
+
 export interface CourseEngine {
   provider: string
   model: string
@@ -262,6 +284,9 @@ export interface Episode {
   course_nodes?: CourseNode[]
   course_node_logs?: CourseNodeLog[]
   course_engine?: CourseEngine
+  bgm_track_id?: string
+  bgm_volume?: number
+  bgm_track?: Partial<BgmTrack>
 }
 
 export interface EpisodePlanBeat {
@@ -525,6 +550,9 @@ export const api = {
   dashboard: () => request<DashboardData>('/dashboard'),
   skills: () => request<SkillLibrary>('/skills'),
 
+  bgm: () => request<BgmLibrary>('/bgm'),
+  setEpisodeBgm: (projectId: string, number: number, body: { track_id: string | null; volume?: number }) =>
+    request<{ ok: boolean; bgm_track_id: string; bgm_volume: number }>(`/projects/${projectId}/episodes/${number}/bgm`, json(body)),
   novels: () => request<NovelBrief[]>('/novels'),
   novel: (id: string) => request<NovelBrief & { chapters: { id: string; index: number; title: string; char_count: number }[] }>(`/novels/${id}`),
   uploadNovel: (form: FormData) => request<{ novel: NovelBrief; job: Job }>('/novels/upload', { method: 'POST', body: form }),

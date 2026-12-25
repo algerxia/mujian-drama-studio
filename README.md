@@ -427,3 +427,14 @@ node tools/hongguo/analyze_hits.mjs          # 4) 爆款要素结构化分析 + 
 ### 小说下载
 
 小说详情页右上角和书库卡片都提供「下载」按钮，导出 TXT：包含书名、作者、简介、全部章节正文；接口 `GET /api/novels/{novel_id}/download`，文件名按书名生成（如 `灶脉.txt`），UTF-8 带 BOM，Windows 记事本可直接打开。
+
+### 短剧背景音乐库（BGM）
+
+平台内置一套按短剧情绪分类的本地 BGM 库，来源为用户下载的 Bilibili 合集「短剧bgm分类合集」（BV15FWs6XE4W，UP主 CiCi宝藏音乐）：
+
+- 133 首、6 类：高燃逆袭 / 压迫暗黑 / 国风古风 / 伤感宿命 / 动感律动 / 轻松搞笑
+- 文件放在 `data/bgm/library/短剧BGM/<分类>/`，索引 `data/bgm/library.json`（运行期数据，不入 Git）
+- API：`GET /api/bgm` 曲库；`GET /api/bgm/{id}/audio` 试听；`POST /api/projects/{pid}/episodes/{n}/bgm` 保存本集选曲和音量
+- 在「成片制作」下方的「短剧背景音乐库」可按分类选曲、试听、调音量（默认 18%，建议 12%–22%）
+- 保存后点「仅后期合成 / 一键制作」时，FFmpeg 把 BGM 循环/裁切到成片时长，按设定音量与原声混合（`normalize=0` + `alimiter`），并把 BGM 信息写入成片 meta；视频生成阶段仍明确禁止配乐，避免和后期 BGM 重复
+- 版权提示：音乐仅作本地试听与创作参考；商用/公开发行前请自行向权利人取得授权；音乐文件不随 Git 仓库分发

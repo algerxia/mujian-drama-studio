@@ -28,6 +28,8 @@ def ensure_schema() -> None:
         "ALTER TABLE episodes ADD COLUMN IF NOT EXISTS cinematic_review JSON DEFAULT '{}'::json",
         "ALTER TABLE episodes ADD COLUMN IF NOT EXISTS storyboard_grids JSON DEFAULT '{}'::json",
         "ALTER TABLE episodes ADD COLUMN IF NOT EXISTS course_nodes JSON DEFAULT '[]'::json",
+        "ALTER TABLE episodes ADD COLUMN IF NOT EXISTS bgm_track_id VARCHAR(40) DEFAULT ''",
+        "ALTER TABLE episodes ADD COLUMN IF NOT EXISTS bgm_volume DOUBLE PRECISION DEFAULT 0.18",
         "ALTER TABLE projects ADD COLUMN IF NOT EXISTS episode_plan JSON DEFAULT '[]'::json",
         "ALTER TABLE shots ADD COLUMN IF NOT EXISTS end_image_url VARCHAR(500) DEFAULT ''",
     )

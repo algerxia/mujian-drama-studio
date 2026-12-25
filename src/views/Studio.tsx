@@ -31,6 +31,7 @@ import {
 import type { NavProps } from '../App'
 import { Empty, JobProgress, Modal, PageHead, Spinner, StatusBadge, useLoader, useToast } from '../ui'
 import AssetLibrary from './AssetLibrary'
+import BgmPanel from '../components/BgmPanel'
 import ProductionCanvas from './ProductionCanvas'
 
 type StudioTab = 'script' | 'assets' | 'storyboard' | 'prompts' | 'render' | 'world'
@@ -1470,6 +1471,8 @@ export default function Studio({ projectId, navigate }: { projectId: string } & 
                   </div>
                 </div>
               )}
+
+              <BgmPanel projectId={projectId} episode={ep} onSaved={() => void projectL.reload()} />
 
               {warnings.length > 0 && (
                 <div className="alert alert-warn">
