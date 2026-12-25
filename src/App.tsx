@@ -7,6 +7,7 @@ import {
   Layers,
   LayoutDashboard,
   ListTodo,
+  Music2,
   Settings,
   Sparkles,
   Wifi,
@@ -23,8 +24,9 @@ import JobsView from './views/JobsView'
 import SettingsView from './views/SettingsView'
 import SkillsView from './views/SkillsView'
 import NovelGenerator from './views/NovelGenerator'
+import BgmView from './views/BgmView'
 
-export type RouteName = 'dashboard' | 'novels' | 'novel' | 'novelgen' | 'projects' | 'studio' | 'jobs' | 'settings' | 'skills'
+export type RouteName = 'dashboard' | 'novels' | 'novel' | 'novelgen' | 'projects' | 'studio' | 'jobs' | 'settings' | 'skills' | 'bgm'
 export interface NavProps {
   navigate: (name: RouteName, id?: string) => void
 }
@@ -33,7 +35,7 @@ function parseRoute(): { name: RouteName; id?: string } {
   const raw = window.location.hash.replace(/^#\/?/, '')
   if (!raw) return { name: 'dashboard' }
   const [name, id] = raw.split('/')
-  const allowed: RouteName[] = ['dashboard', 'novels', 'novel', 'novelgen', 'projects', 'studio', 'jobs', 'settings', 'skills']
+  const allowed: RouteName[] = ['dashboard', 'novels', 'novel', 'novelgen', 'projects', 'studio', 'jobs', 'settings', 'skills', 'bgm']
   return { name: (allowed.includes(name as RouteName) ? name : 'dashboard') as RouteName, id }
 }
 
@@ -42,6 +44,7 @@ const NAV_ITEMS: { name: RouteName; label: string; icon: any; hint: string }[] =
   { name: 'novels', label: '小说书库', icon: BookOpen, hint: '导入小说 · 世界观' },
   { name: 'novelgen', label: '小说生成器', icon: BookOpen, hint: '多本融合 · 原创长篇' },
   { name: 'projects', label: '项目与剧本', icon: FileStack, hint: '短剧项目' },
+  { name: 'bgm', label: '背景音乐', icon: Music2, hint: '短剧 BGM 试听库' },
   { name: 'skills', label: '创作技能', icon: Sparkles, hint: '《故事》方法 · 创作规则' },
   { name: 'jobs', label: '任务队列', icon: ListTodo, hint: '后台任务' },
 ]
@@ -94,6 +97,7 @@ function Shell() {
     jobs: '任务队列',
     settings: '系统设置',
     skills: '创作技能',
+    bgm: '背景音乐',
   }
 
   return (
@@ -179,6 +183,7 @@ function Shell() {
           {route.name === 'jobs' && <JobsView navigate={navigate} />}
           {route.name === 'settings' && <SettingsView navigate={navigate} />}
           {route.name === 'skills' && <SkillsView navigate={navigate} />}
+          {route.name === 'bgm' && <BgmView navigate={navigate} />}
         </main>
       </div>
     </div>
