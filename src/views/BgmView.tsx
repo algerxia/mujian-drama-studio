@@ -1,5 +1,5 @@
 import { Download, Music2, Play, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type BgmLibrary, type BgmTrack } from '../api'
 import type { NavProps } from '../App'
 import { PageHead, Spinner } from '../ui'
@@ -13,6 +13,25 @@ export default function BgmView({ navigate }: NavProps) {
   const [category, setCategory] = useState('全部')
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState<BgmTrack | null>(null)
+  const [playTick, setPlayTick] = useState(0)
+  const pendingPlay = useRef(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  // 双击曲目：选中并自动从头播放；单击只选中，由底部播放器手动播。
+  useEffect(() => {
+    if (!playTick || !pendingPlay.current) return
+    pendingPlay.current = false
+    const el = audioRef.current
+    if (!el) return
+    try {
+      el.currentTime = 0
+      void el.play().catch(() => {
+        /* 浏览器阻止自动播放时，用户仍可点底部播放器 */
+      })
+    } catch {
+      /* 忽略 */
+    }
+  }, [playTick])
 
   useEffect(() => {
     let alive = true
@@ -65,7 +84,7 @@ export default function BgmView({ navigate }: NavProps) {
                 <Music2 size={18} /> 短剧背景音乐库
               </h2>
               <p className="muted small">
-                按高燃逆袭 / 压迫暗黑 / 国风古风 / 伤感宿命 / 动感律动 / 轻松搞笑分类；点曲目即可试听。
+                按高燃逆袭 / 压迫暗黑 / 国风古风 / 伤感宿命 / 动感律动 / 轻松搞笑分类；<strong>单击选中，双击曲目直接播放</strong>，也可用底部播放器试听。
                 实际选曲入口在「项目 → 成片制作 → 短剧背景音乐库」，保存后合成成片时按音量混入。
               </p>
             </div>
@@ -120,8 +139,17 @@ export default function BgmView({ navigate }: NavProps) {
                   key={t.id}
                   type="button"
                   className={`bgm-row ${selected?.id === t.id ? 'active' : ''}`}
-                  onClick={() => setSelected(t)}
-                  title="点击试听"
+                  onClick={() => {
+                    pendingPlay.current = false
+                    setSelected(t)
+                  }}
+                  onDoubleClick={(e) => {
+                    e.preventDefault()
+                    pendingPlay.current = true
+                    setSelected(t)
+                    setPlayTick((n) => n + 1)
+                  }}
+                  title="单击选中，双击播放"
                 >
                   <span className="bgm-row-play">
                     {selected?.id === t.id ? <Play size={14} fill="currentColor" /> : <Music2 size={14} />}
@@ -135,6 +163,7 @@ export default function BgmView({ navigate }: NavProps) {
                     href={t.url}
                     download
                     onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
                     aria-label={`下载 ${t.title}`}
                     title="下载音频"
                   >
@@ -155,7 +184,7 @@ export default function BgmView({ navigate }: NavProps) {
                   <div className="muted small">{selected.category} · {fmt(selected.duration)} · {selected.id}</div>
                 </div>
               </div>
-              <audio key={selected.id} controls preload="none" src={selected.url} />
+              <audio key={selected.id} ref={audioRef} controls preload="none" src={selected.url} />
               <a className="btn btn-sm" href={selected.url} download>
                 <Download size={14} /> 下载
               </a>
