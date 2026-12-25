@@ -194,14 +194,13 @@ export default function NovelGenerator({ navigate }: NavProps) {
               <input
                 className="input"
                 type="number"
-                min={10000}
-                max={500000}
+                min={1}
                 step={10000}
                 value={targetChars}
                 onChange={(e) => setTargetChars(Number(e.target.value) || 100000)}
               />
               <span className="muted small">
-                默认 100,000 字；预计约 {estimateChapters} 章，每章目标约 {Math.round((targetChars / estimateChapters) * 1.2).toLocaleString()} 字。
+                默认 100,000 字，<strong>不设字数上限</strong>；字数越大，预计章数越多（当前约 {estimateChapters} 章，每章目标约 {Math.round((targetChars / estimateChapters) * 1.2).toLocaleString()} 字），生成耗时和模型消耗也会相应增加。
               </span>
             </label>
             <label className="field">

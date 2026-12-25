@@ -779,8 +779,8 @@ def list_novels(db: Session = Depends(get_db)):
 
 @app.post("/api/novels/generate")
 async def start_novel_generation(body: NovelGenerateBody, db: Session = Depends(get_db)):
-    """从一本或多本已有小说生成原创融合长篇（默认 10 万字）。"""
-    from .novel_generator import DEFAULT_TARGET_CHARS, MAX_SOURCE_NOVELS, MAX_TARGET_CHARS, MIN_TARGET_CHARS
+    """从一本或多本已有小说生成原创融合长篇（默认 10 万字，目标字数不设上限）。"""
+    from .novel_generator import DEFAULT_TARGET_CHARS, MAX_SOURCE_NOVELS
 
     sources: list[str] = []
     for sid in body.source_novel_ids:
@@ -793,8 +793,8 @@ async def start_novel_generation(body: NovelGenerateBody, db: Session = Depends(
     for sid in sources:
         if db.get(Novel, sid) is None:
             raise HTTPException(status_code=400, detail=f"来源小说不存在：{sid}")
-    if body.target_chars < MIN_TARGET_CHARS or body.target_chars > MAX_TARGET_CHARS:
-        raise HTTPException(status_code=400, detail=f"目标字数需在 {MIN_TARGET_CHARS} 到 {MAX_TARGET_CHARS} 之间")
+    if body.target_chars < 1:
+        raise HTTPException(status_code=400, detail="目标字数必须大于 0")
     active = db.execute(
         select(Job).where(Job.type == "generate_novel", Job.status.in_(["queued", "running"]))
     ).scalars().first()

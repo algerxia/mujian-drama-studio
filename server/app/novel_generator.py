@@ -26,11 +26,8 @@ from .runtime import get_runtime
 from .utils import extract_json, new_id, text_len
 
 DEFAULT_TARGET_CHARS = 100_000
-MIN_TARGET_CHARS = 10_000
-MAX_TARGET_CHARS = 500_000
 MAX_SOURCE_NOVELS = 5
 DEFAULT_CHAPTER_CHARS = 2500
-MAX_CHAPTERS = 80
 NGram = 32
 ProgressCB = Callable[[float, str], Awaitable[None]]
 
@@ -56,22 +53,24 @@ def _as_bool(value: Any, default: bool = False) -> bool:
 
 
 def _clamp_target(value: Any) -> int:
+    """目标字数只做下限保护，不设上限；写多少由用户决定。"""
     try:
         n = int(value)
     except Exception:
         n = DEFAULT_TARGET_CHARS
-    return max(MIN_TARGET_CHARS, min(MAX_TARGET_CHARS, n))
+    return max(1, n)
 
 
 def _chapter_count_for(target: int, requested: Any = None) -> int:
+    """按目标字数推算章数；不设章节数上限，字数越大规划章数越多。"""
     if requested is not None:
         try:
             n = int(requested)
             if n > 0:
-                return max(3, min(MAX_CHAPTERS, n))
+                return max(3, n)
         except Exception:
             pass
-    return max(6, min(MAX_CHAPTERS, math.ceil(target / DEFAULT_CHAPTER_CHARS)))
+    return max(6, math.ceil(max(1, target) / DEFAULT_CHAPTER_CHARS))
 
 
 async def _report(cb: ProgressCB | None, p: float, msg: str) -> None:
