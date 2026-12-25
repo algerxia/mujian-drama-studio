@@ -1,10 +1,40 @@
-import { ListTodo, RefreshCw } from 'lucide-react'
+import { ListTodo, RefreshCw, RotateCcw, Square } from 'lucide-react'
+import { useState } from 'react'
 import { api, formatTime, jobLabel, statusLabel } from '../api'
 import type { NavProps } from '../App'
-import { Empty, PageHead, Progress, StatusBadge, useLoader } from '../ui'
+import { Empty, PageHead, Progress, StatusBadge, useLoader, useToast } from '../ui'
 
 export default function JobsView({ navigate }: NavProps) {
+  const toast = useToast()
   const { data: jobs, reload, error } = useLoader(() => api.jobs({ limit: 80 }), [], 2500)
+  const [busyId, setBusyId] = useState('')
+
+  const resume = async (jobId: string) => {
+    setBusyId(jobId)
+    try {
+      const next = await api.resumeJob(jobId)
+      toast(`已继续执行，新任务 ${next.id.slice(0, 10)}…`, 'success')
+      void reload()
+    } catch (e: any) {
+      toast(e?.message || '继续执行失败', 'error')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  const stop = async (jobId: string) => {
+    if (!window.confirm('停止这个任务？停止后可在任务卡片上点「继续执行」从断点恢复。')) return
+    setBusyId(jobId)
+    try {
+      await api.cancelJob(jobId)
+      toast('任务已被人为中断，可点击「继续执行」恢复', 'success')
+      void reload()
+    } catch (e: any) {
+      toast(e?.message || '停止失败', 'error')
+    } finally {
+      setBusyId('')
+    }
+  }
 
   return (
     <div className="page">
@@ -32,8 +62,28 @@ export default function JobsView({ navigate }: NavProps) {
                 <StatusBadge status={j.status} />
               </div>
               <div className="job-card-msg">{j.error || j.message || statusLabel(j.status)}</div>
-              {j.status !== 'succeeded' && j.status !== 'failed' && <Progress value={j.progress} />}
+              {!['succeeded', 'failed', 'cancelled', 'interrupted'].includes(j.status) && <Progress value={j.progress} />}
               <div className="job-card-actions">
+                {(j.status === 'queued' || j.status === 'running') && (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => void stop(j.id)}
+                    disabled={busyId === j.id}
+                  >
+                    <Square size={13} /> 停止
+                  </button>
+                )}
+                {(j.status === 'failed' || j.status === 'cancelled' || j.status === 'interrupted') && !j.resumed_by && j.resumable !== false && (
+                  <button
+                    className="btn btn-sm btn-primary"
+                    onClick={() => void resume(j.id)}
+                    disabled={busyId === j.id}
+                  >
+                    <RotateCcw size={13} /> {busyId === j.id ? '继续中…' : '继续执行'}
+                  </button>
+                )}
+                {j.resumed_by && <span className="chip chip-ok">已继续执行 → {j.resumed_by.slice(0, 10)}…</span>}
+                {j.parent_job_id && <span className="chip">续自 {j.parent_job_id.slice(0, 10)}…</span>}
                 {(j.novel_id || (j.result?.novel_id as string | undefined)) && (
                   <button
                     className="btn btn-sm"

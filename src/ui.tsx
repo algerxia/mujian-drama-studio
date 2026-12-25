@@ -88,12 +88,13 @@ export function Progress({ value, small = false }: { value: number; small?: bool
 export function StatusBadge({ status }: { status: string }) {
   const cls = ['succeeded', 'ready', '完成', '已完成', '已出片', '已生成'].includes(status)
     ? 'badge-green'
-    : ['failed', '失败', '已中断'].includes(status)
+    : ['failed', '失败', '已中断', 'cancelled', 'interrupted'].includes(status)
       ? 'badge-red'
       : ['processing', 'running', 'queued', '处理中', '运行中', '生成中', '处理中…'].includes(status)
         ? 'badge-amber'
         : 'badge-neutral'
-  return <span className={`badge ${cls}`}>{status}</span>
+  const label = status === 'cancelled' || status === 'interrupted' ? '已中断' : status
+  return <span className={`badge ${cls}`}>{label}</span>
 }
 
 export function Empty({ icon, title, text, action }: { icon?: ReactNode; title: string; text?: string; action?: ReactNode }) {

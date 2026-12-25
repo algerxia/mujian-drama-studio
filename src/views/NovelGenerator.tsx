@@ -1,4 +1,4 @@
-import { BookOpen, RefreshCw, Sparkles } from 'lucide-react'
+import { BookOpen, RefreshCw, RotateCcw, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { Job } from '../api'
 import { api } from '../api'
@@ -32,6 +32,7 @@ export default function NovelGenerator({ navigate }: NavProps) {
   const [extraPrompt, setExtraPrompt] = useState('')
   const [autoAnalyze, setAutoAnalyze] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [resuming, setResuming] = useState(false)
   const [job, setJob] = useState<Job | null>(null)
 
   const novels = novelsL.data || []
@@ -47,7 +48,7 @@ export default function NovelGenerator({ navigate }: NavProps) {
   }, [novelsL.data])
 
   useEffect(() => {
-    if (!job || job.status === 'succeeded' || job.status === 'failed') return
+    if (!job || job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled') return
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
@@ -60,6 +61,8 @@ export default function NovelGenerator({ navigate }: NavProps) {
           void novelsL.reload()
         } else if (j.status === 'failed') {
           toast(`生成失败：${j.error || '未知错误'}`, 'error')
+        } else if (j.status === 'cancelled') {
+          toast('生成已被人为中断，可点击继续执行从已完成章节恢复', 'error')
         } else {
           timer = setTimeout(poll, 2500)
         }
@@ -81,7 +84,10 @@ export default function NovelGenerator({ navigate }: NavProps) {
       .jobs({ limit: 20 })
       .then((jobs) => {
         const activeJob = jobs.find(
-          (j) => j.type === 'generate_novel' && (j.status === 'queued' || j.status === 'running'),
+          (j) =>
+            j.type === 'generate_novel' &&
+            (j.status === 'queued' || j.status === 'running' || j.status === 'failed' || j.status === 'cancelled') &&
+            !j.resumed_by,
         )
         if (activeJob) setJob(activeJob)
       })
@@ -126,6 +132,21 @@ export default function NovelGenerator({ navigate }: NavProps) {
       toast(e?.message || '启动失败', 'error')
     } finally {
       setStarting(false)
+    }
+  }
+
+  const resume = async () => {
+    if (!job || resuming) return
+    setResuming(true)
+    try {
+      const next = await api.resumeJob(job.id)
+      setJob(next)
+      setStarting(false)
+      toast('已继续执行：从已完成章节断点继续写作', 'success')
+    } catch (e: any) {
+      toast(e?.message || '继续执行失败', 'error')
+    } finally {
+      setResuming(false)
     }
   }
 
@@ -255,8 +276,24 @@ export default function NovelGenerator({ navigate }: NavProps) {
         </section>
       )}
 
-      {job?.status === 'failed' && (
-        <div className="alert alert-error">生成失败：{job.error || '未知错误'}。可在任务队列查看详情后重新发起。</div>
+      {(job?.status === 'failed' || job?.status === 'cancelled') && (
+        <div className="alert alert-error">
+          <div>
+            {job.status === 'cancelled' ? '生成已被人为中断' : '生成失败'}
+            ：{job.error || '未知错误'}。
+            {job.type === 'generate_novel'
+              ? '继续执行会从已完成的章节断点恢复，不必从头再写。'
+              : '可在任务队列查看详情。'}
+          </div>
+          <div className="row-gap" style={{ marginTop: 8 }}>
+            <button className="btn btn-sm btn-primary" onClick={() => void resume()} disabled={resuming}>
+              <RotateCcw size={14} /> {resuming ? '正在继续…' : '继续执行'}
+            </button>
+            <button className="btn btn-sm" onClick={() => navigate('jobs')}>
+              去任务队列查看
+            </button>
+          </div>
+        </div>
       )}
 
       {result?.novel_id && (

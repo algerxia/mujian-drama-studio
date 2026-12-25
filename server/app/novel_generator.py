@@ -590,6 +590,79 @@ def _save_generated_novel(
     return novel
 
 
+def _checkpoint_path(payload: dict[str, Any]) -> Path | None:
+    """断点根 ID：首次执行用当前 job id；继续执行沿用原断点根。"""
+    root = str(payload.get("_resume_checkpoint_job_id") or payload.get("_job_id") or "").strip()
+    if not root:
+        return None
+    return get_settings().tmp_path / "novel_jobs" / f"{root}.json"
+
+
+def _write_checkpoint(path: Path | None, data: dict[str, Any]) -> None:
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        # 断点写失败不应打断小说生成；只是失去续跑能力
+        pass
+
+
+def _read_checkpoint(path: Path | None) -> dict[str, Any]:
+    if path is None or not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+async def _ingest_and_result(
+    novel_id: str,
+    auto_analyze: bool,
+    progress_cb: ProgressCB | None,
+    *,
+    originality: dict[str, Any],
+    target_chars: int,
+    source_ids: list[str],
+) -> dict[str, Any]:
+    """小说正文已落库后的索引/图谱与最终返回。"""
+    await _report(progress_cb, 0.94, "构建检索索引" + ("与世界观图谱" if auto_analyze else "（快速向量化）"))
+
+    async def ingest_progress(p: float, msg: str) -> None:
+        await _report(progress_cb, 0.94 + 0.06 * p, f"检索索引：{msg}")
+
+    ingest_stats = await ingest_novel(
+        novel_id,
+        options={"skip_extract": not auto_analyze},
+        progress_cb=ingest_progress,
+    )
+    await _report(progress_cb, 1.0, "原创小说生成完成")
+    db = SessionLocal()
+    try:
+        final = db.get(Novel, novel_id)
+        title = final.title if final else ""
+        char_count = final.char_count if final else 0
+        chapter_count_final = final.chapter_count if final else 0
+    finally:
+        db.close()
+    return {
+        "novel_id": novel_id,
+        "title": title,
+        "char_count": char_count,
+        "chapter_count": chapter_count_final,
+        "target_chars": target_chars,
+        "source_novel_ids": source_ids,
+        "originality": originality,
+        "ingest": ingest_stats,
+        "auto_analyze": auto_analyze,
+    }
+
+
 async def generate_novel(payload: dict[str, Any], progress_cb: ProgressCB | None = None) -> dict[str, Any]:
     source_ids: list[str] = []
     for x in payload.get("source_novel_ids") or []:
@@ -609,6 +682,18 @@ async def generate_novel(payload: dict[str, Any], progress_cb: ProgressCB | None
     extra_prompt = str(payload.get("extra_prompt") or "").strip()
     auto_analyze = _as_bool(payload.get("auto_analyze"), False)
 
+    # 长任务断点：每个已完成章节落一次盘；任务被取消/服务重启后可从该处续写。
+    ckpt_path = _checkpoint_path(payload)
+    ckpt = _read_checkpoint(ckpt_path)
+    resume_ok = bool(
+        ckpt
+        and ckpt.get("source_ids") == source_ids
+        and int(ckpt.get("target_chars") or -1) == target_chars
+        and int(ckpt.get("chapter_count") or -1) == chapter_count
+    )
+    if not resume_ok:
+        ckpt = {}
+
     db = SessionLocal()
     try:
         runtime = get_runtime(db)
@@ -620,63 +705,119 @@ async def generate_novel(payload: dict[str, Any], progress_cb: ProgressCB | None
                 raise ValueError(f"来源小说不存在：{sid}")
             source_novels.append(n)
 
-        await _report(progress_cb, 0.02, "读取来源小说并抽取抽象叙事 DNA")
-        source_dna: list[dict[str, Any]] = []
-        banned: set[str] = set()
-        source_texts: list[tuple[str, str]] = []
-        for i, novel in enumerate(source_novels):
-            sample = _sample_source(db, novel)
-            dna = await _analyze_source(llm, novel, sample)
-            source_dna.append({"source_title": novel.title, "source_author": novel.author, **dna})
-            banned |= _banned_names_for_source(db, novel, dna)
-            source_texts.append((novel.title, _read_novel_text(db, novel)))
-            await _report(progress_cb, 0.04 + 0.10 * (i + 1) / len(source_novels), f"已分析来源 {i + 1}/{len(source_novels)}：《{novel.title}》")
-        banned_names = sorted(banned, key=lambda x: (-len(x), x))
+        # 若上次卡在索引/图谱阶段：正文已保存，直接从该小说继续 ingest。
+        if ckpt.get("novel_id"):
+            existing = db.get(Novel, str(ckpt["novel_id"]))
+            if existing is not None:
+                await _report(progress_cb, 0.94, "从断点恢复：正文已落库，继续构建索引")
+                result = await _ingest_and_result(
+                    existing.id,
+                    auto_analyze,
+                    progress_cb,
+                    originality=ckpt.get("originality") or {},
+                    target_chars=target_chars,
+                    source_ids=source_ids,
+                )
+                if ckpt_path is not None:
+                    ckpt_path.unlink(missing_ok=True)
+                return result
 
-        await _report(progress_cb, 0.17, "融合生成全新的世界、人物与全书结构")
-        bible = await _make_bible(
-            llm,
-            source_dna,
-            banned_names,
-            target_chars=target_chars,
-            chapter_count=chapter_count,
-            title=user_title,
-            author=author,
-            genre=genre,
-            premise=premise,
-            extra_prompt=extra_prompt,
-        )
-        bible_title = str(bible.get("title") or "").strip() or (user_title or "未命名原创小说")
-        bible_author = str(bible.get("author") or author).strip() or author
-        synopsis = str(bible.get("synopsis") or bible.get("logline") or "").strip()
-        await _report(progress_cb, 0.23, f"已设计新作《{bible_title}》")
-
-        await _report(progress_cb, 0.25, f"规划 {chapter_count} 章大纲")
-        chapter_plan: list[dict[str, Any]] = []
-        batch_size = 8
-        for start in range(1, chapter_count + 1, batch_size):
-            end = min(chapter_count, start + batch_size - 1)
-            chunk = await _plan_chapters(
-                llm,
-                bible,
-                start=start,
-                end=end,
-                chapter_count=chapter_count,
-                per_chapter_target=per_chapter_target,
-                previous_plans=chapter_plan,
-            )
-            chapter_plan.extend(chunk)
+        if ckpt.get("bible") and ckpt.get("chapter_plan"):
+            bible = ckpt["bible"]
+            bible_title = str(ckpt.get("bible_title") or bible.get("title") or user_title or "未命名原创小说")
+            bible_author = str(ckpt.get("bible_author") or bible.get("author") or author)
+            synopsis = str(ckpt.get("synopsis") or bible.get("synopsis") or bible.get("logline") or "").strip()
+            source_dna = ckpt.get("source_dna") or []
+            banned_names = ckpt.get("banned_names") or []
+            chapter_plan = ckpt.get("chapter_plan") or []
+            written = ckpt.get("written") or []
+            previous_synopsis = str(ckpt.get("previous_synopsis") or bible.get("synopsis") or "")
+            previous_ending = str(ckpt.get("previous_ending") or "")
+            source_texts = [(n.title, _read_novel_text(db, n)) for n in source_novels]
             await _report(
                 progress_cb,
-                0.25 + 0.10 * (end / chapter_count),
-                f"已规划 {end}/{chapter_count} 章",
+                0.35 + 0.50 * len(written) / max(1, chapter_count),
+                f"从断点恢复：已完成 {len(written)}/{chapter_count} 章《{bible_title}》",
+            )
+        else:
+            await _report(progress_cb, 0.02, "读取来源小说并抽取抽象叙事 DNA")
+            source_dna = []
+            banned: set[str] = set()
+            source_texts = []
+            for i, novel in enumerate(source_novels):
+                sample = _sample_source(db, novel)
+                dna = await _analyze_source(llm, novel, sample)
+                source_dna.append({"source_title": novel.title, "source_author": novel.author, **dna})
+                banned |= _banned_names_for_source(db, novel, dna)
+                source_texts.append((novel.title, _read_novel_text(db, novel)))
+                await _report(progress_cb, 0.04 + 0.10 * (i + 1) / len(source_novels), f"已分析来源 {i + 1}/{len(source_novels)}：《{novel.title}》")
+            banned_names = sorted(banned, key=lambda x: (-len(x), x))
+
+            await _report(progress_cb, 0.17, "融合生成全新的世界、人物与全书结构")
+            bible = await _make_bible(
+                llm,
+                source_dna,
+                banned_names,
+                target_chars=target_chars,
+                chapter_count=chapter_count,
+                title=user_title,
+                author=author,
+                genre=genre,
+                premise=premise,
+                extra_prompt=extra_prompt,
+            )
+            bible_title = str(bible.get("title") or "").strip() or (user_title or "未命名原创小说")
+            bible_author = str(bible.get("author") or author).strip() or author
+            synopsis = str(bible.get("synopsis") or bible.get("logline") or "").strip()
+            await _report(progress_cb, 0.23, f"已设计新作《{bible_title}》")
+
+            await _report(progress_cb, 0.25, f"规划 {chapter_count} 章大纲")
+            chapter_plan = []
+            batch_size = 8
+            for start in range(1, chapter_count + 1, batch_size):
+                end = min(chapter_count, start + batch_size - 1)
+                chunk = await _plan_chapters(
+                    llm,
+                    bible,
+                    start=start,
+                    end=end,
+                    chapter_count=chapter_count,
+                    per_chapter_target=per_chapter_target,
+                    previous_plans=chapter_plan,
+                )
+                chapter_plan.extend(chunk)
+                await _report(
+                    progress_cb,
+                    0.25 + 0.10 * (end / chapter_count),
+                    f"已规划 {end}/{chapter_count} 章",
+                )
+            written = []
+            previous_synopsis = str(bible.get("synopsis") or "")
+            previous_ending = ""
+            _write_checkpoint(
+                ckpt_path,
+                {
+                    "source_ids": source_ids,
+                    "target_chars": target_chars,
+                    "chapter_count": chapter_count,
+                    "per_chapter_target": per_chapter_target,
+                    "bible": bible,
+                    "bible_title": bible_title,
+                    "bible_author": bible_author,
+                    "synopsis": synopsis,
+                    "source_dna": source_dna,
+                    "banned_names": banned_names,
+                    "chapter_plan": chapter_plan,
+                    "written": written,
+                    "previous_synopsis": previous_synopsis,
+                    "previous_ending": previous_ending,
+                },
             )
 
-        await _report(progress_cb, 0.35, "开始写作正文")
-        written: list[dict[str, Any]] = []
-        previous_synopsis = str(bible.get("synopsis") or "")
-        previous_ending = ""
+        await _report(progress_cb, 0.35, f"开始写作正文（已有 {len(written)}/{chapter_count} 章）")
         for idx, plan in enumerate(chapter_plan, 1):
+            if idx <= len(written):
+                continue
             await _report(
                 progress_cb,
                 0.35 + 0.50 * (idx - 1) / max(1, chapter_count),
@@ -696,6 +837,25 @@ async def generate_novel(payload: dict[str, Any], progress_cb: ProgressCB | None
             written.append(chapter)
             previous_synopsis = chapter["story_so_far"] or chapter["summary"] or previous_synopsis
             previous_ending = chapter["content"][-1200:]
+            _write_checkpoint(
+                ckpt_path,
+                {
+                    "source_ids": source_ids,
+                    "target_chars": target_chars,
+                    "chapter_count": chapter_count,
+                    "per_chapter_target": per_chapter_target,
+                    "bible": bible,
+                    "bible_title": bible_title,
+                    "bible_author": bible_author,
+                    "synopsis": synopsis,
+                    "source_dna": source_dna,
+                    "banned_names": banned_names,
+                    "chapter_plan": chapter_plan,
+                    "written": written,
+                    "previous_synopsis": previous_synopsis,
+                    "previous_ending": previous_ending,
+                },
+            )
             await _report(
                 progress_cb,
                 0.35 + 0.50 * idx / max(1, chapter_count),
@@ -734,39 +894,34 @@ async def generate_novel(payload: dict[str, Any], progress_cb: ProgressCB | None
             text=text,
         )
         novel_id = novel.id
+        _write_checkpoint(
+            ckpt_path,
+            {
+                "source_ids": source_ids,
+                "target_chars": target_chars,
+                "chapter_count": chapter_count,
+                "bible_title": bible_title,
+                "bible_author": bible_author,
+                "novel_id": novel_id,
+                "originality": originality,
+                "source_dna": source_dna,
+                "banned_names": banned_names,
+                "chapter_plan": chapter_plan,
+                "written": written,
+            },
+        )
         await _report(progress_cb, 0.92, f"已生成 {len(written)} 章，正文约 {text_len(text)} 字")
     finally:
         db.close()
 
-    # 生成后至少做向量化；可选做完整知识图谱抽取
-    await _report(progress_cb, 0.94, "构建检索索引" + ("与世界观图谱" if auto_analyze else "（快速向量化）"))
-
-    async def ingest_progress(p: float, msg: str) -> None:
-        await _report(progress_cb, 0.94 + 0.06 * p, f"检索索引：{msg}")
-
-    ingest_stats = await ingest_novel(
+    result = await _ingest_and_result(
         novel_id,
-        options={"skip_extract": not auto_analyze},
-        progress_cb=ingest_progress,
+        auto_analyze,
+        progress_cb,
+        originality=originality,
+        target_chars=target_chars,
+        source_ids=source_ids,
     )
-    await _report(progress_cb, 1.0, "原创小说生成完成")
-    # 重新读取最终状态
-    db = SessionLocal()
-    try:
-        final = db.get(Novel, novel_id)
-        title = final.title if final else bible_title
-        char_count = final.char_count if final else text_len(text)
-        chapter_count_final = final.chapter_count if final else len(written)
-    finally:
-        db.close()
-    return {
-        "novel_id": novel_id,
-        "title": title,
-        "char_count": char_count,
-        "chapter_count": chapter_count_final,
-        "target_chars": target_chars,
-        "source_novel_ids": source_ids,
-        "originality": originality,
-        "ingest": ingest_stats,
-        "auto_analyze": auto_analyze,
-    }
+    if ckpt_path is not None:
+        ckpt_path.unlink(missing_ok=True)
+    return result

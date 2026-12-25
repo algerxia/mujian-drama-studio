@@ -9,6 +9,10 @@ from sqlalchemy import select
 
 from .db import SessionLocal
 from .models import Job, Project, StoryAsset
+
+# 可继续执行的任务类型；未列出的新类型默认也支持，仅用于显式排除。
+NON_RESUMABLE_KINDS: set[str] = set()
+RESUMABLE_STATUSES = {"failed", "cancelled"}
 from .runtime import get_runtime
 from .utils import new_id
 
@@ -52,7 +56,7 @@ async def _dispatch(kind: str, payload: dict[str, Any], progress_cb: ProgressCB)
         return await generate_novel(payload, progress_cb=progress_cb)
     if kind == "cinematic_prompts":
         from .cinematic_prompts import generate_cinematic_prompts, review_cinematic_prompts
-        from .models import Episode, Project
+        from .models import Episode
 
         db = SessionLocal()
         try:
@@ -281,6 +285,8 @@ async def _run_job(job_id: str) -> None:
             return
         kind = job.type
         payload = dict(job.payload or {})
+        # 让执行器知道当前 job id，供小说生成等长任务写断点/续跑。
+        payload["_job_id"] = job_id
         job.status = "running"
         job.message = "开始执行"
         job.progress = max(0.01, job.progress or 0.01)
@@ -318,9 +324,23 @@ async def _run_job(job_id: str) -> None:
             job.message = "完成"
             job.error = ""
             db.commit()
+    except asyncio.CancelledError:
+        # 人为停止/服务关闭时任务会被 cancel；明确落成 cancelled，之后才能「继续执行」。
+        try:
+            db.rollback()
+            job = db.get(Job, job_id)
+            if job is not None and job.status in ("queued", "running"):
+                job.status = "cancelled"
+                job.error = "任务已被人为中断，可点击继续执行"
+                job.message = "已人为中断"
+                db.commit()
+        except Exception:
+            db.rollback()
+        raise
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         try:
+            db.rollback()
             job = db.get(Job, job_id)
             if job is not None:
                 job.status = "failed"
@@ -333,6 +353,16 @@ async def _run_job(job_id: str) -> None:
         db.close()
 
 
+def is_resumable(job: Job) -> bool:
+    """失败/人为中断，且没有被继续执行过，才显示「继续执行」按钮。"""
+    return bool(
+        job
+        and job.status in RESUMABLE_STATUSES
+        and not (job.resumed_by or "")
+        and job.type not in NON_RESUMABLE_KINDS
+    )
+
+
 def create_job(
     db,
     *,
@@ -341,6 +371,7 @@ def create_job(
     project_id: str = "",
     novel_id: str = "",
     message: str = "排队中",
+    parent_job_id: str = "",
 ) -> Job:
     job = Job(
         id=new_id("job"),
@@ -351,6 +382,7 @@ def create_job(
         novel_id=novel_id or "",
         progress=0.0,
         message=message,
+        parent_job_id=parent_job_id or "",
     )
     db.add(job)
     db.commit()
@@ -390,7 +422,7 @@ def recover_stale_jobs() -> int:
         rows = db.execute(select(Job).where(Job.status.in_(["queued", "running"]))).scalars().all()
         for j in rows:
             j.status = "failed"
-            j.error = "服务重启，任务被中断，请重新发起"
+            j.error = "服务重启，任务被中断；点击「继续执行」可从断点恢复（小说生成会从已写章节继续）"
             j.message = "已中断"
         db.commit()
         return len(rows)

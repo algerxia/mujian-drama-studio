@@ -29,7 +29,7 @@ from .drama_tags import classify_event, classify_relation
 from .episode_plan import build_episode_plan
 from .script_extras import synthesize_script_extra
 from .ingest import create_novel
-from .jobs import cancel_job, create_job, recover_stale_jobs, spawn_job
+from .jobs import cancel_job, create_job, is_resumable, recover_stale_jobs, spawn_job
 from .llm import OllamaClient
 from .models import (
     Chapter,
@@ -623,6 +623,9 @@ def job_dict(j: Job) -> dict[str, Any]:
         "error": j.error or "",
         "project_id": j.project_id or "",
         "novel_id": j.novel_id or "",
+        "parent_job_id": getattr(j, "parent_job_id", "") or "",
+        "resumed_by": getattr(j, "resumed_by", "") or "",
+        "resumable": is_resumable(j),
         "created_at": j.created_at.isoformat() if j.created_at else "",
         "updated_at": j.updated_at.isoformat() if j.updated_at else "",
     }
@@ -1870,6 +1873,70 @@ def get_job(job_id: str, db: Session = Depends(get_db)):
     if j is None:
         raise HTTPException(status_code=404, detail="任务不存在")
     return job_dict(j)
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+async def cancel_job_api(job_id: str, db: Session = Depends(get_db)):
+    """人为中断正在排队/运行的任务；中断后可通过「继续执行」恢复。"""
+    j = db.get(Job, job_id)
+    if j is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if j.status not in ("queued", "running"):
+        raise HTTPException(status_code=400, detail="任务已结束，不能停止")
+    await cancel_job(job_id)
+    db.expire_all()
+    j = db.get(Job, job_id)
+    if j is not None and j.status in ("queued", "running"):
+        j.status = "cancelled"
+        j.error = "任务已被人为中断，可点击继续执行"
+        j.message = "已人为中断"
+        db.commit()
+    return job_dict(j) if j is not None else {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/resume")
+async def resume_job_api(job_id: str, db: Session = Depends(get_db)):
+    """继续执行失败/被中断的任务：新建一个同类型同参数任务并启动。
+
+    小说生成会带 `_resume_checkpoint_job_id`，从已写章节断点继续；其余任务按原参数重跑
+    （大部分链路会跳过已生成的图片/视频/节点），不会重复计费已完成的显式产物。
+    """
+    old = db.get(Job, job_id)
+    if old is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if old.status not in ("failed", "cancelled"):
+        raise HTTPException(status_code=400, detail="只有失败或被中断的任务可以继续执行")
+    if old.resumed_by:
+        raise HTTPException(status_code=409, detail="该任务已经被继续执行过，请操作新任务")
+    if old.type in ("", None):
+        raise HTTPException(status_code=400, detail="任务类型缺失，无法继续")
+    active = db.execute(
+        select(Job).where(
+            Job.type == old.type,
+            Job.status.in_(["queued", "running"]),
+            Job.project_id == (old.project_id or ""),
+            Job.novel_id == (old.novel_id or ""),
+        )
+    ).scalars().first()
+    if active is not None:
+        raise HTTPException(status_code=409, detail="已有同类型任务正在运行，请等待完成或先停止它")
+    payload = dict(old.payload or {})
+    if old.type == "generate_novel":
+        root = str(payload.get("_resume_checkpoint_job_id") or old.id)
+        payload["_resume_checkpoint_job_id"] = root
+    new = create_job(
+        db,
+        kind=old.type,
+        payload=payload,
+        project_id=old.project_id or "",
+        novel_id=old.novel_id or "",
+        message=f"继续执行（来自 {old.id}）",
+        parent_job_id=old.id,
+    )
+    old.resumed_by = new.id
+    db.commit()
+    spawn_job(new.id)
+    return job_dict(new)
 
 
 @app.delete("/api/jobs/{job_id}")

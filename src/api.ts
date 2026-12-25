@@ -358,6 +358,9 @@ export interface Job {
   error: string
   project_id: string
   novel_id: string
+  parent_job_id?: string
+  resumed_by?: string
+  resumable?: boolean
   created_at: string
   updated_at: string
 }
@@ -690,6 +693,8 @@ export const api = {
     return request<Job[]>(`/jobs?${q.toString()}`)
   },
   job: (id: string) => request<Job>(`/jobs/${id}`),
+  resumeJob: (id: string) => request<Job>(`/jobs/${id}/resume`, { method: 'POST' }),
+  cancelJob: (id: string) => request<Job>(`/jobs/${id}/cancel`, { method: 'POST' }),
 
   settings: () => request<{ defaults: Record<string, any>; runtime: Record<string, any> }>('/settings'),
   saveSettings: (values: Record<string, unknown>) =>
@@ -739,6 +744,8 @@ export function statusLabel(s: string): string {
     queued: '排队中',
     running: '运行中',
     succeeded: '已完成',
+    cancelled: '已中断',
+    interrupted: '已中断',
   }
   return map[s] || s
 }
